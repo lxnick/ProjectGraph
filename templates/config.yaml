@@ -42,3 +42,9 @@ defaults:                     # 各類節點使用的引擎；Brief 的 engine �
 commands: {}                  # DESIGN 填寫：setup、build、test、help（執行產出物顯示說明與版本）、run
 
 worktree_copy: []             # 需要複製到 worktree 的未追蹤檔案（由 Owner 明確列出）
+
+# 預算（選用）：超過時 pgraph next 不再啟動該階段（或整個專案）的節點，列為等待 Owner。
+# 可用的鍵：per_phase_tokens、per_phase_usd、total_tokens、total_usd。例如：
+#   budget:
+#     per_phase_tokens: 2000000
+budget: {}

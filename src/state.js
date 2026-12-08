@@ -6,6 +6,7 @@ const { readConfig, frontMatter } = require('./config');
 const { fill, PROMPT, NEXT, ENGINES } = require('./engines');
 const { toPosix } = require('./util');
 const { annotate, parseApprovals } = require('./questions');
+const { summarize, parseUsageLog } = require('./usage');
 
 const FILES = ['brief', 'report', 'questions', 'decision', 'next'];
 const KNOWN = ['MERGED', 'ACCEPTED', 'SKIPPED', 'CANCELLED', 'RUNNING', 'REVIEW', 'BLOCKED', 'FAIL', 'OK', 'READY', 'PLANNED', 'HOLD'];
@@ -244,6 +245,8 @@ function scan(repoDir) {
     specFound: specText !== null,
     events,
     pending,
+    usage: summarize(parseUsageLog(read(path.join(state, 'usage.log')))),
+    budget: cfg.budget && typeof cfg.budget === 'object' ? cfg.budget : null,
     lastNext: lastNode && lastNode.files.next ? { id: lastNode.id, text: lastNode.files.next } : null,
   };
 }

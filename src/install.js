@@ -160,6 +160,7 @@ async function install(argv) {
   console.log(`  類型：${s.adoption === 'brownfield' ? '既有專案（brownfield）' : '新專案（greenfield）'}，等級：${o.profile}，引擎：${o.engine}`);
   console.log('\n下一步：在新的 console 執行 INIT 節點\n');
   console.log(`  ${next}\n`);
+  console.log(`或在專案目錄執行 pgraph next（--loop 持續執行到需要 Owner 為止）。\n`);
   return 0;
 }
 

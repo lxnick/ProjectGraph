@@ -36,6 +36,8 @@ if (id === 'INIT') {
   } else { w('report.md', '---\\nstatus: OK\\n---\\n'); w('next.md', '專案完成'); log('OK'); }
 }
 console.log('fake ran ' + id);
+console.log('tokens used');
+console.log('1,500');
 `;
 
 function project() {
@@ -100,4 +102,28 @@ test('pgraph next：執行中的節點不重複執行（--force 例外）；pgra
   r = run('run', 'INIT', '-C', dir, '-n');
   assert.strictEqual(r.status, 0);
   assert.match(r.stdout, /將會執行/);
+});
+
+test('用量：每次執行記錄到 usage.log；超過預算就停下來', () => {
+  const { dir, state } = project();
+  let r = run('next', dir);
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /用量 INIT：1,500 tokens/);
+  const log = fs.readFileSync(path.join(state, 'usage.log'), 'utf8');
+  assert.match(log, /^@\d+ INIT engine=claude attempt=1 tokens=1500 duration_s=\d+ exit=0 source=pgraph\n$/);
+
+  // 專案總預算 1000 tokens：已經用了 1500，DESIGN 不執行
+  const cfgFile = path.join(state, 'config.yaml');
+  fs.writeFileSync(cfgFile, fs.readFileSync(cfgFile, 'utf8').replace(/^budget: \{\}$/m, 'budget:\n  total_tokens: 1000'));
+  r = run('next', dir);
+  assert.strictEqual(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stdout, /超過預算/);
+  assert.match(r.stdout, /專案已使用 1,500 tokens，預算 total_tokens=1000/);
+  assert.doesNotMatch(r.stdout, /fake ran/);
+
+  const { scan } = require('../src/state');
+  const s = scan(dir);
+  assert.strictEqual(s.usage.total.tokens, 1500);
+  assert.strictEqual(s.usage.byNode.INIT.runs, 1);
+  assert.strictEqual(s.budget.total_tokens, '1000');
 });

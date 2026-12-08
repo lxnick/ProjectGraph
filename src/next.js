@@ -6,6 +6,7 @@ const { spawn } = require('node:child_process');
 const { parseArgs } = require('node:util');
 const { scan, launchParts, readConfigOf } = require('./state');
 const { frontMatter } = require('./config');
+const { fromCodex, fromClaude, formatUsage, overBudget } = require('./usage');
 const { STATE_DIR_NAME, PgError, toPosix } = require('./util');
 
 const USAGE = `用法：pgraph next [專案目錄] [選項]
@@ -104,36 +105,69 @@ function quoteWin(a) {
   return /^[\w./:=@-]+$/.test(a) ? a : `"${a.replace(/"/g, '\\"')}"`;
 }
 
-function runNode(n, parts, prefix) {
+/**
+ * 執行一個節點並取得用量。Claude 加上 --output-format json（放在提示詞之後，
+ * 避免被 --allowedTools 等可變長度參數吃掉），結束後印出回覆文字；Codex 照常輸出，
+ * 從結尾的 tokens used 取得用量。
+ */
+async function runNode(n, parts, prefix) {
   const argv = tokenize(parts.run);
+  const isClaude = parts.engine === 'claude' && argv.includes('-p') && !argv.includes('--output-format');
+  if (isClaude) argv.splice(argv.indexOf('-p') + 2, 0, '--output-format', 'json');
+  const started = Date.now();
+  const { code, out } = await spawnNode(argv, parts, prefix, isClaude);
+  let usage = {};
+  if (isClaude) {
+    let json = null;
+    try {
+      json = JSON.parse(out.trim().split(/\r?\n/).filter((l) => l.startsWith('{')).pop() || '');
+    } catch {
+      /* 不是 JSON：可能是引擎在啟動前就失敗 */
+    }
+    if (json) {
+      for (const l of String(json.result || '').split(/\r?\n/)) process.stdout.write(`${prefix}${l}\n`);
+      usage = fromClaude(json);
+    } else {
+      for (const l of out.split(/\r?\n/)) if (l) process.stdout.write(`${prefix}${l}\n`);
+    }
+  } else {
+    usage = fromCodex(out);
+  }
+  return { code, usage: { ...usage, duration_s: Math.round((Date.now() - started) / 1000), exit: code } };
+}
+
+function spawnNode(argv, parts, prefix, quiet) {
   if (!fs.existsSync(parts.cwd)) {
     console.log(`${prefix}✖ 工作目錄不存在：${parts.cwd}`);
-    return Promise.resolve(1);
+    return Promise.resolve({ code: 1, out: '' });
   }
+  let out = '';
   return new Promise((resolve) => {
     const opts = { cwd: parts.cwd, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true };
     const child =
       process.platform === 'win32'
         ? spawn(argv.map(quoteWin).join(' '), { ...opts, shell: true })
         : spawn(argv[0], argv.slice(1), opts);
-    const pipe = (stream, out) => {
+    const pipe = (stream, dest) => {
       let buf = '';
       stream.setEncoding('utf8');
       stream.on('data', (d) => {
+        out += d;
+        if (quiet && stream === child.stdout) return; // Claude 的 JSON 結束後再整理輸出
         buf += d;
         const lines = buf.split(/\r?\n/);
         buf = lines.pop();
-        for (const l of lines) out.write(`${prefix}${l}\n`);
+        for (const l of lines) dest.write(`${prefix}${l}\n`);
       });
-      stream.on('end', () => buf && out.write(`${prefix}${buf}\n`));
+      stream.on('end', () => buf && dest.write(`${prefix}${buf}\n`));
     };
     pipe(child.stdout, process.stdout);
     pipe(child.stderr, process.stderr);
     child.on('error', (err) => {
       console.log(`${prefix}✖ 無法啟動 ${argv[0]}：${err.message}`);
-      resolve(1);
+      resolve({ code: 1, out });
     });
-    child.on('close', (code) => resolve(code === null ? 1 : code));
+    child.on('close', (code) => resolve({ code: code === null ? 1 : code, out }));
   });
 }
 
@@ -170,6 +204,19 @@ async function step(dir, o, only) {
     return { ran: 0, stop: true, code: p.wait.length ? 2 : p.running.length ? 3 : 0 };
   }
 
+  // 預算：超過的節點不執行，列為等待 Owner
+  const blockedByBudget = [];
+  p.run = p.run.filter((n) => {
+    const msg = overBudget(st.usage, cfg.budget, n.id);
+    if (msg) blockedByBudget.push(`${n.id}：${msg}（提高 config.yaml 的 budget 後再執行）`);
+    return !msg;
+  });
+  if (blockedByBudget.length) {
+    console.log('超過預算，等待 Owner：');
+    for (const b of blockedByBudget) console.log(`  - ${b}`);
+    if (!p.run.length) return { ran: 0, stop: true, code: 2 };
+  }
+
   const jobs = p.run.map((n) => ({ n, parts: launchParts(n, cfg, state) }));
   console.log(`\n${o['dry-run'] ? '將會執行' : '執行'}（${jobs.length} 個節點${jobs.length > 1 ? '，同時執行' : ''}）：`);
   for (const { n, parts } of jobs) console.log(`  ${n.id}  [${parts.engine}]  cwd=${parts.cwd}\n    ${parts.run}`);
@@ -177,9 +224,22 @@ async function step(dir, o, only) {
 
   console.log('');
   const multi = jobs.length > 1;
-  const codes = await Promise.all(jobs.map(({ n, parts }) => runNode(n, parts, multi ? `[${n.id}] ` : '')));
+  const results = await Promise.all(
+    jobs.map(async ({ n, parts }) => {
+      const r = await runNode(n, parts, multi ? `[${n.id}] ` : '');
+      // 每個節點結束就記錄，不等其他平行節點
+      const entry = { t: Date.now(), id: n.id, engine: parts.engine, attempt: n.attempt || 1, ...r.usage, source: 'pgraph' };
+      fs.appendFileSync(path.join(state, 'usage.log'), formatUsage(entry) + '\n');
+      return { ...r, entry };
+    })
+  );
+  const codes = results.map((r) => r.code);
   const failed = jobs.filter((_, i) => codes[i] !== 0).map((j) => j.n.id);
   console.log(`\n${failed.length ? `✖ 引擎異常結束：${failed.join('、')}` : '✔ 完成'}（${jobs.map((j) => j.n.id).join('、')}）`);
+  for (const { entry: e } of results) {
+    const parts = [e.tokens !== undefined ? `${e.tokens.toLocaleString()} tokens` : '用量不明', e.cost_usd !== undefined ? `US$${e.cost_usd}` : '', `${e.duration_s} 秒`].filter(Boolean);
+    console.log(`  用量 ${e.id}：${parts.join('，')}`);
+  }
   return { ran: jobs.length, stop: failed.length > 0, code: failed.length ? 1 : 0 };
 }
 

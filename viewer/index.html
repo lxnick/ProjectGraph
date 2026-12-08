@@ -80,6 +80,7 @@ tr.gap td{background:#3a1d2a}
       <button data-v="flow" aria-current="page">流程圖</button>
       <button data-v="trace">規格追溯</button>
       <button data-v="events">事件紀錄</button>
+      <button data-v="usage">用量</button>
     </nav>
     <p id="live" class="muted" style="text-align:right"></p>
   </div>
@@ -92,6 +93,7 @@ tr.gap td{background:#3a1d2a}
     </div>
     <div class="stage hidden" id="v-trace"><div class="bar">每項需求由哪些任務實作。沒有任何任務涵蓋的需求以紅底標示。</div><div class="scroll" style="padding:4px 10px" id="trace"></div></div>
     <div class="stage hidden" id="v-events"><div class="bar">events.log，最新的在最上面。</div><div style="padding:4px 14px" id="events"></div></div>
+    <div class="stage hidden" id="v-usage"><div class="bar">usage.log：pgraph next / run 從引擎輸出取得的用量。</div><div class="scroll" style="padding:4px 10px" id="usage"></div></div>
   </section>
   <aside>
     <div class="panel" id="todo"></div>
@@ -236,7 +238,7 @@ function select(id){sel=id;const n=find(id);tab=n&&(n.files.report?'report':n.fi
 function drawDetail(){
   const n=sel&&find(sel);
   if(!n){$('detail').innerHTML='<h2>節點詳情</h2><p class="muted">點擊流程圖上的節點，查看 Brief、Report、問題與 NEXT。點擊階段名稱可以收合或展開。</p>';return}
-  const m=n.reportMeta||{},kv=[['類型',n.type],['狀態',chip(n.status)],['引擎',n.engine],['branch',n.branch],['嘗試',n.attempt>1?n.attempt:''],['依賴',n.depends.join(', ')],['涵蓋',n.covers.join(', ')],['commit',m.commit]].filter(x=>x[1]);
+  const m=n.reportMeta||{},kv=[['類型',n.type],['狀態',chip(n.status)],['引擎',n.engine],['branch',n.branch],['嘗試',n.attempt>1?n.attempt:''],['依賴',n.depends.join(', ')],['涵蓋',n.covers.join(', ')],['commit',m.commit],['用量',usageOf(n.id)]].filter(x=>x[1]);
   const keys=Object.keys(n.files);
   if(!keys.includes(tab))tab=keys[0];
   let body=keys.length?`<div class="tabs" role="tablist">${keys.map(k=>`<button role="tab" data-tab="${k}" aria-selected="${k===tab}">${FILE_LABEL[k]||k}</button>`).join('')}</div><div class="row"><span class="muted">${esc(S.project.state)}/nodes/${esc(n.id.split('.').join('/'))}/${esc(tab)}.md</span>${copyBtn(n.files[tab])}</div><pre>${esc(n.files[tab])}</pre>`:'<p class="muted">這個節點還沒有任何檔案（只在計畫中列出）。</p>';
@@ -250,6 +252,28 @@ function drawTrace(){
   $('trace').innerHTML=`<table><thead><tr><th>編號</th><th>標題</th><th>版本</th><th>驗收摘要</th><th>實作的任務</th></tr></thead><tbody>${S.reqs.map(r=>`<tr class="${r.coveredBy.length||/REMOVED/i.test(r.status)?'':'gap'}"><td><b>${esc(r.id)}</b></td><td>${esc(r.title)}</td><td>${esc(r.version)}</td><td>${esc(r.summary.replace(/`/g,''))}</td><td>${r.coveredBy.map(t=>`<a href="#" data-id="${esc(t.id)}" style="color:inherit;text-decoration:none">${chip(t.status).replace('>'+esc(st(t.status)[1]),'>'+esc(t.id))}</a>`).join(' ')||'<span style="color:var(--red)">沒有任務涵蓋</span>'}</td></tr>`).join('')}</tbody></table>`;
   $('trace').querySelectorAll('[data-id]').forEach(a=>a.onclick=e=>{e.preventDefault();select(a.dataset.id)});
 }
+/* ---------- 用量 ---------- */
+const nf=n=>Number(n||0).toLocaleString();
+const usd=a=>a.cost_usd?'US$'+a.cost_usd.toFixed(2):'—';
+const dur=s=>!s?'—':s>=3600?(s/3600).toFixed(1)+' 小時':s>=60?Math.round(s/60)+' 分':(s||0)+' 秒';
+function usageOf(id){const u=S.usage&&S.usage.byNode[id];if(!u)return '';return `${nf(u.tokens)} tokens${u.cost_usd?'，'+usd(u):''}（${u.runs} 次${u.unknown?'，'+u.unknown+' 次不明':''}）`}
+function drawUsage(){
+  const U=S.usage;
+  if(!U||!U.entries.length){$('usage').innerHTML='<p class="muted" style="padding:10px">還沒有用量紀錄。用 pgraph next 或 pgraph run 執行節點時會自動記錄。</p>';return}
+  const B=S.budget||{};
+  const row=(k,a,limitT,limitU)=>{
+    const over=(limitT&&a.tokens>=limitT)||(limitU&&a.cost_usd>=limitU);
+    return `<tr class="${over?'gap':''}"><td><b>${esc(k)}</b></td><td style="text-align:right">${a.unknown===a.runs?'—':nf(a.tokens)}</td><td style="text-align:right">${usd(a)}</td><td style="text-align:right">${a.runs}${a.unknown?` <span class="muted">（${a.unknown} 次不明）</span>`:''}</td><td style="text-align:right">${dur(a.duration_s)}</td><td class="muted">${limitT?'預算 '+nf(limitT)+' tokens ':''}${limitU?'預算 US$'+limitU:''}</td></tr>`};
+  const head='<thead><tr><th>項目</th><th style="text-align:right">tokens</th><th style="text-align:right">費用</th><th style="text-align:right">執行次數</th><th style="text-align:right">時間</th><th></th></tr></thead>';
+  const phases=Object.entries(U.byPhase).sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true}));
+  const nodes=Object.entries(U.byNode).sort((a,b)=>b[1].tokens-a[1].tokens);
+  $('usage').innerHTML=
+    `<h3>總計</h3><table>${head}<tbody>${row('專案',U.total,Number(B.total_tokens)||0,Number(B.total_usd)||0)}${Object.entries(U.byEngine).map(([k,a])=>row('引擎 '+k,a)).join('')}</tbody></table>`+
+    `<h3>依階段</h3><table>${head}<tbody>${phases.map(([k,a])=>row(k,a,/^P\d/.test(k)?Number(B.per_phase_tokens)||0:0,/^P\d/.test(k)?Number(B.per_phase_usd)||0:0)).join('')}</tbody></table>`+
+    `<h3>依節點（用量由多到少）</h3><table>${head}<tbody>${nodes.map(([k,a])=>row(k,a).replace(`<b>${esc(k)}</b>`,`<a href="#" data-id="${esc(k)}" style="color:inherit"><b>${esc(k)}</b></a>${a.runs>1?' <span class="muted">重試或多次喚醒</span>':''}`)).join('')}</tbody></table>`+
+    (U.entries.some(e=>e.source==='log')?'<p class="muted">部分紀錄（source=log）是從執行輸出補登的。</p>':'');
+  $('usage').querySelectorAll('[data-id]').forEach(a=>a.onclick=e=>{e.preventDefault();select(a.dataset.id)});
+}
 function drawEvents(){
   $('events').innerHTML=[...S.events].reverse().map(e=>`<div class="ev"><span class="muted">${esc(fmt(e.t))}</span><b>${esc(e.id)}</b><span>${ST[e.status]?chip(e.status):esc(e.status)}</span><span class="muted">${esc(e.text)}</span></div>`).join('')||'<p class="muted">沒有事件。</p>';
 }
@@ -261,7 +285,7 @@ function render(){
   $('title').textContent=p.name;
   $('meta').textContent=`${p.repo}　·　框架 ${p.version}　·　${p.profile}　·　${p.adoption==='brownfield'?'既有專案':'新專案'}　·　主線 ${p.base}`;
   drawTodo();drawDetail();
-  if(view==='flow')draw();if(view==='trace')drawTrace();if(view==='events')drawEvents();
+  if(view==='flow')draw();if(view==='trace')drawTrace();if(view==='events')drawEvents();if(view==='usage')drawUsage();
 }
 /* 複製：優先用 Clipboard API；不可用時（瀏覽器限制、權限被拒）退回 execCommand */
 function copyText(text){
@@ -281,7 +305,7 @@ document.addEventListener('click',e=>{
   const t=b.textContent;
   copyText(b.dataset.copy).then(()=>{b.textContent='已複製'},()=>{b.textContent='複製失敗，請手動選取'}).finally(()=>setTimeout(()=>b.textContent=t,1500));
 });
-$('nav').querySelectorAll('button').forEach(b=>b.onclick=()=>{view=b.dataset.v;$('nav').querySelectorAll('button').forEach(x=>x.toggleAttribute('aria-current',x===b));['flow','trace','events'].forEach(v=>$('v-'+v).classList.toggle('hidden',v!==view));render()});
+$('nav').querySelectorAll('button').forEach(b=>b.onclick=()=>{view=b.dataset.v;$('nav').querySelectorAll('button').forEach(x=>x.toggleAttribute('aria-current',x===b));['flow','trace','events','usage'].forEach(v=>$('v-'+v).classList.toggle('hidden',v!==view));render()});
 addEventListener('resize',()=>{if(S&&view==='flow')draw()});
 
 /* 自動更新：只有內容真的改變才重畫（忽略每次都不同的 generatedAt）；
@@ -299,6 +323,7 @@ async function poll(){
     $('live').textContent=(pendingState?'有新的變更，取消選取後更新　':'即時：每 3 秒檢查　')+'最後檢查 '+fmt(Date.now());
   }catch(e){$('live').textContent='無法連線到 pgraph view（服務是否已經結束？）'}
 }
+/* 網址的 #trace、#events、#usage 直接開啟該檢視 */{const h=location.hash.slice(1);const b=document.querySelector('#nav [data-v="'+h+'"]');if(b){view=h;$('nav').querySelectorAll('button').forEach(x=>x.toggleAttribute('aria-current',x===b));['flow','trace','events','usage'].forEach(v=>$('v-'+v).classList.toggle('hidden',v!==view))}}
 if(window.__PG_STATE__){S=window.__PG_STATE__;$('live').textContent='快照：'+fmt(S.generatedAt);render()}
 else{poll();setInterval(poll,3000)}
 </script>

@@ -2,7 +2,7 @@
 
 這是一個 AI agent 的專案流程框架：把一個專案拆成多個 headless AI 對話，透過檔案交接，形成一張可視化、可介入的流程圖。
 
-> 狀態：概念規格 v0.8；`pgraph` CLI v0.5（install、doctor、uninstall、view、approve、next 與 lite 協定 0.3）試跑中
+> 狀態：概念規格 v0.8；`pgraph` CLI v0.6（install、doctor、uninstall、view、approve、next、用量稽核與 lite 協定 0.3）試跑中
 
 ---
 
@@ -581,11 +581,21 @@ Ticket 由 DESIGN 分流（triage），再由 Owner 確認分類：
 
 專案到了後期容易發散：任務越拆越多、重試越來越頻繁、上層節點每次喚醒要讀的東西越來越多。流程稽核用數據檢查這些現象。
 
-**數據來源**：每次執行都在 Report 中記錄用量，數字從引擎的 JSON 輸出取得：
+**數據來源**（v0.6 已實作）：`pgraph next` / `pgraph run` 每執行一個節點，就從引擎的輸出取得用量，附加到 `.projectgraph/usage.log`。數字由 pgraph 取得，不由節點自己填寫：
 
-```yaml
-usage: { input_tokens: 48210, output_tokens: 6120, turns: 23, duration_s: 412, cost_usd: 0.84 }
 ```
+@1796713100 P1 engine=codex attempt=1 tokens=31345 duration_s=69 exit=0 source=pgraph
+@1796713500 P1.T2 engine=claude attempt=1 tokens=29099 input=13860 output=4 cached=15235 cost_usd=0.114 duration_s=41 exit=0 source=pgraph
+```
+
+| 引擎 | 取得方式 | 可以取得 |
+|---|---|---|
+| Claude | pgraph 加上 `--output-format json`，結束後印出回覆文字 | 輸入、輸出、快取 token 與費用 |
+| Codex | 結束時印出的 `tokens used` | token 總數（以 ChatGPT 帳號登入時沒有費用） |
+
+- **預算**：`config.yaml` 的 `budget`（`per_phase_tokens`、`per_phase_usd`、`total_tokens`、`total_usd`，皆為選用）。超過時 `pgraph next` 不再啟動該階段（或整個專案）的節點，列為等待 Owner。
+- **檢視**：`pgraph view` 的「用量」依專案、引擎、階段、節點加總，執行多次的節點會標示出來；節點詳情也顯示該節點的用量。網址加上 `#usage` 可以直接開啟。
+- 手動複製 NEXT 執行的節點不會被記錄；需要稽核時一律用 `pgraph next` 或 `pgraph run`。
 
 **稽核指標**（門檻為預設值，可以在 `config.yaml` 調整）：
 
@@ -997,7 +1007,7 @@ commands:                  # 驗收、查核與引擎允許清單共用
   help:  node cli.js --help  # 執行產出物、顯示說明與版本，驗收時確認介面
 worktree_copy: []          # 需要複製到 worktree 的未追蹤檔案（由 Owner 明確列出）
 budget:
-  per_phase_usd: 20
+  per_phase_tokens: 2000000
 publish: docs/projectgraph/  # 選用：每個階段結束時匯出規格與摘要
 ```
 
