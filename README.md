@@ -191,7 +191,7 @@ pgraph install --profile lite --engine claude    # 最後印出 NEXT：執行 IN
 cd "D:/work/demo/.projectgraph/worktrees/P1.T3"; claude -p "Execute Project Graph node P1.T3 per D:/work/demo/.projectgraph/PROTOCOL.md" --permission-mode acceptEdits --add-dir "D:/work/demo/.projectgraph" --allowedTools "Bash(git:*)"
 
 # Codex CLI
-cd "D:/work/demo/.projectgraph/worktrees/P1.T3"; codex exec "Execute Project Graph node P1.T3 per D:/work/demo/.projectgraph/PROTOCOL.md" -s workspace-write --add-dir "D:/work/demo/.projectgraph"
+cd "D:/work/demo/.projectgraph/worktrees/P1.T3"; codex exec "Execute Project Graph node P1.T3 per D:/work/demo/.projectgraph/PROTOCOL.md" --approve-for-me --add-dir "D:/work/demo/.projectgraph"
 ```
 
 已在 Claude Code 2.1.339 與 codex-cli 0.167.0 實測（v0.1 試跑）。指令的寫法有幾個限制：
@@ -199,7 +199,7 @@ cd "D:/work/demo/.projectgraph/worktrees/P1.T3"; codex exec "Execute Project Gra
 - **用 `;` 串接**：Windows PowerShell 5.1 不支援 `&&`。
 - **提示詞緊接在 `claude -p` 之後**：`--add-dir` 與 `--allowedTools` 會把後面所有的值都當成自己的參數。
 - **提示詞使用 ASCII**：避免不同 console 編碼造成亂碼；節點撰寫文件與回覆的語言由 `config.yaml` 的 `language` 決定。
-- **headless 不能中途詢問權限**：Claude 以 `--allowedTools` 允許 git 與 `commands` 中的指令；Codex 以 `-s workspace-write` 加 `--add-dir` 允許寫入狀態庫（Codex 0.167 已沒有 `--full-auto`）。
+- **headless 不能中途詢問權限**：Claude 以 `--allowedTools` 允許 git 與 `commands` 中的指令；Codex 以 `--approve-for-me`（workspace-write 沙箱，需要授權的動作交給 Codex 自動審查）加 `--add-dir` 允許寫入狀態庫；Windows 上單用 `-s workspace-write` 實測無法寫入（Codex 0.167 已沒有 `--full-auto`）。
 - 指令很短，可以直接複製貼上，不會遇到跨行或引號跳脫的問題。
 - **一律使用狀態庫的絕對路徑**：任務的工作目錄是自己的 worktree，用相對路徑 `.projectgraph/` 找不到狀態庫。
 - `PROTOCOL.md` 定義所有節點共同遵守的規則：讀哪些檔、寫哪些檔、怎麼回報、怎麼輸出下一步。
@@ -726,7 +726,7 @@ state_dir: .projectgraph
 worktree_dir: .projectgraph/worktrees   # 遇到工具衝突時可改到專案外，例如 ../demo.pg-worktrees
 engines:                 # {add_dir} 由上層節點填入狀態庫的絕對路徑
   claude: 'claude -p "{prompt}" --permission-mode acceptEdits --add-dir "{state}" --allowedTools "Bash(git:*)"'
-  codex:  'codex exec "{prompt}" -s workspace-write --add-dir "{state}"'
+  codex:  'codex exec "{prompt}" --approve-for-me --add-dir "{state}"'
 defaults:                # 各類節點預設使用的引擎，可在 Brief 中覆寫
   design: claude
   manage: claude

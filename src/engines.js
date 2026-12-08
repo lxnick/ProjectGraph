@@ -11,7 +11,9 @@
  */
 const ENGINES = {
   claude: 'claude -p "{prompt}" --permission-mode acceptEdits --add-dir "{state}" --allowedTools "Bash(git:*)"',
-  codex: 'codex exec "{prompt}" -s workspace-write --add-dir "{state}"',
+  // Windows 上 -s workspace-write 實際上無法寫入（read-only sandbox）；--approve-for-me 使用
+  // workspace-write 沙箱，並把需要授權的動作交給 Codex 的自動審查（0.167 實測可以寫檔與 git commit）
+  codex: 'codex exec "{prompt}" --approve-for-me --add-dir "{state}"',
 };
 
 const PROMPT = 'Execute Project Graph node {id} per {state}/PROTOCOL.md';
