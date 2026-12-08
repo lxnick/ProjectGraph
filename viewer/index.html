@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Project Graph</title>
+<style>
+/* 與 prototype.html 相同的視覺語言：控制室式的專案檢視，深藍底、狀態以顏色區分。
+   不載入外部字型，viewer 不發出任何網路請求。 */
+:root{color-scheme:dark;--bg:#0b1433;--bg2:#121d45;--line:#2a3870;--ink:#eef1fb;--mute:#9aa6cf;--blue:#3b4fd8;--teal:#4fc1c6;--teal2:#2c8f94;--yel:#f7e463;--red:#e8452c;--org:#f39a3d;--sky:#8fb0ff;--grey:#5b6796}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink)}
+body{font:15px/1.55 system-ui,"Segoe UI","Microsoft JhengHei",sans-serif}
+h1,h2,h3{letter-spacing:-.01em;line-height:1.15;margin:0}
+h1{font-weight:800;font-size:clamp(24px,3.2vw,34px)}
+h2{font-weight:800;font-size:18px;margin-bottom:10px}
+h3{font-weight:700;font-size:15px;margin:14px 0 6px}
+header{padding:20px max(3vw,16px) 10px;display:flex;flex-wrap:wrap;gap:10px 24px;align-items:end;justify-content:space-between}
+header p{margin:4px 0 0;color:var(--mute);font-size:13px}
+nav{display:flex;flex-wrap:wrap;gap:6px}
+nav button{background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:8px 16px;font-weight:600;min-height:40px}
+nav button[aria-current=page]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+main{display:grid;gap:14px;padding:0 max(3vw,16px) 32px}
+@media(min-width:1100px){main{grid-template-columns:minmax(0,1fr) 400px;align-items:start}aside{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}}
+.stage,.panel{background:var(--bg2);border:1px solid var(--line);border-radius:10px}
+.panel{padding:14px 16px;margin-bottom:14px}
+.bar{display:flex;flex-wrap:wrap;gap:6px 14px;padding:10px 14px;border-bottom:1px solid var(--line);font-size:13px;color:var(--mute);align-items:center}
+.lg{display:inline-flex;align-items:center;gap:6px}
+.sw{width:12px;height:12px;border-radius:3px;display:inline-block;border:1px solid var(--line)}
+.scroll{overflow-x:auto}
+#g{display:block}
+#g text{font-size:13px;fill:var(--ink)}
+#g .id{font-weight:800;font-size:13px}
+#g .node{cursor:pointer}
+#g .node:hover rect{stroke:var(--ink)}
+#g .node.sel rect{stroke:var(--yel);stroke-width:3}
+#g .lane{cursor:pointer}
+#g .lane:hover text{fill:var(--sky)}
+.muted{color:var(--mute);font-size:13px}
+.chip{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:700;color:#0b1433;white-space:nowrap}
+ul.todo{list-style:none;margin:0;padding:0}
+ul.todo li{padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+ul.todo li:first-child{border-top:0}
+button{font:600 13px system-ui,sans-serif;color:var(--bg);background:var(--ink);border:0;border-radius:8px;padding:6px 12px;min-height:32px;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button:hover{filter:brightness(1.1)}
+:focus-visible{outline:2px solid var(--yel);outline-offset:2px}
+code{overflow-wrap:anywhere}
+code,pre{font-family:Consolas,"Cascadia Mono",monospace;font-size:12.5px}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0;max-height:60vh}
+pre.cmd{max-height:none;user-select:all;cursor:text}
+.approval{border:1px solid #d29922;border-radius:6px;padding:8px;margin:6px 0;display:grid;gap:6px}
+.approval textarea{width:100%;box-sizing:border-box;background:#0d1117;color:inherit;border:1px solid #30363d;border-radius:4px;font:inherit;padding:4px}
+.warn{color:#d29922;font-size:12px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{padding:6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--mute);font-weight:600}
+tr.gap td{background:#3a1d2a}
+.kv{display:grid;grid-template-columns:6em minmax(0,1fr);gap:3px 10px;font-size:13px;margin:8px 0}
+.kv dt{color:var(--mute)}.kv dd{margin:0}
+.tabs{display:flex;flex-wrap:wrap;gap:4px;margin:10px 0 4px}
+.tabs button{background:transparent;color:var(--mute);border:1px solid var(--line);min-height:30px;padding:4px 10px}
+.tabs button[aria-selected=true]{color:var(--bg);background:var(--sky);border-color:var(--sky)}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.ev{display:grid;grid-template-columns:9.5em 7em 6em minmax(0,1fr);gap:4px 10px;font-size:13px;padding:5px 0;border-bottom:1px solid var(--line)}
+.ev:hover{background:#18245a}
+#live{font-size:12px}
+.hidden{display:none!important}
+@media(prefers-reduced-motion:no-preference){#g .pulse{animation:p 1.6s ease-in-out infinite}@keyframes p{50%{opacity:.4}}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1 id="title">Project Graph</h1>
+    <p id="meta"></p>
+  </div>
+  <div>
+    <nav id="nav" aria-label="檢視">
+      <button data-v="flow" aria-current="page">流程圖</button>
+      <button data-v="trace">規格追溯</button>
+      <button data-v="events">事件紀錄</button>
+    </nav>
+    <p id="live" class="muted" style="text-align:right"></p>
+  </div>
+</header>
+<main>
+  <section>
+    <div class="stage" id="v-flow">
+      <div class="bar" id="legend"></div>
+      <div class="scroll"><svg id="g" role="img" aria-label="專案流程圖：控制節點與各階段的任務、依賴與狀態"></svg></div>
+    </div>
+    <div class="stage hidden" id="v-trace"><div class="bar">每項需求由哪些任務實作。沒有任何任務涵蓋的需求以紅底標示。</div><div class="scroll" style="padding:4px 10px" id="trace"></div></div>
+    <div class="stage hidden" id="v-events"><div class="bar">events.log，最新的在最上面。</div><div style="padding:4px 14px" id="events"></div></div>
+  </section>
+  <aside>
+    <div class="panel" id="todo"></div>
+    <div class="panel" id="detail"></div>
+  </aside>
+</main>
+<script id="pg-data"></script>
+<script>
+'use strict';
+const ST={
+  PLANNED:['transparent','已規劃','var(--ink)'],READY:['var(--sky)','可執行'],RUNNING:['var(--blue)','執行中','var(--ink)'],
+  REVIEW:['var(--sky)','覆核中'],BLOCKED:['var(--yel)','等待 Owner'],FAIL:['var(--red)','失敗','var(--ink)'],
+  OK:['var(--teal)','完成'],ACCEPTED:['var(--teal)','已接受'],MERGED:['var(--teal2)','已合併','var(--ink)'],
+  SKIPPED:['var(--grey)','略過','var(--ink)'],CANCELLED:['var(--grey)','取消','var(--ink)'],HOLD:['var(--yel)','暫停']
+};
+const DONE=new Set(['OK','ACCEPTED','MERGED','SKIPPED','CANCELLED']);
+const FILE_LABEL={brief:'Brief',report:'Report',questions:'問題',decision:'決定',next:'NEXT',plan:'計畫',summary:'摘要'};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=id=>document.getElementById(id);
+const st=s=>ST[s]||ST.PLANNED;
+const chip=s=>`<span class="chip" style="background:${st(s)[0]};color:${st(s)[2]||'#0b1433'};${s==='PLANNED'?'border:1px dashed var(--mute)':''}">${esc(st(s)[1])}</span>`;
+const fmt=ms=>ms?new Date(ms).toLocaleString('zh-TW',{hour12:false,month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'}):'';
+
+let S=null,sel=null,tab=null,view='flow';
+const collapsed=JSON.parse(localStorage.getItem('pg-collapsed')||'{}');
+const EXPAND_ALL=/[?&]expand=all/.test(location.search);
+
+function nodes(){return S?[...S.control,...S.phases,...S.phases.flatMap(p=>p.tasks)]:[]}
+function find(id){return nodes().find(n=>n.id===id)}
+
+/* ---------- 流程圖 ---------- */
+const NW=150,NH=50,CX=180,LW=150,TOP=14;
+function layout(){
+  const L=[];let y=TOP;
+  L.push({k:'ctrl',y,h:NH+26});y+=NH+34;
+  for(const p of S.phases){
+    const isCol=collapsed[p.id]??(EXPAND_ALL?false:DONE.has(p.status));
+    if(isCol||!p.tasks.length){L.push({k:'ph',p,y,h:72,col:true});y+=80;continue}
+    const depth={},ids=new Set(p.tasks.map(t=>t.id));
+    const d=t=>depth[t.id]??(depth[t.id]=0,depth[t.id]=t.depends.filter(x=>ids.has(x)).length?1+Math.max(...t.depends.filter(x=>ids.has(x)).map(x=>d(p.tasks.find(z=>z.id===x)))):0);
+    p.tasks.forEach(d);const col={};
+    p.tasks.forEach(t=>{t._c=depth[t.id];t._r=(col[t._c]=(col[t._c]??-1)+1)});
+    const rows=Math.max(1,...Object.values(col).map(v=>v+1));
+    const h=Math.max(76,24+rows*(NH+22));L.push({k:'ph',p,y,h});y+=h+8;
+  }
+  return {L,H:y+6};
+}
+function box(n,x,y,w=NW,h=NH){
+  const [fill,,ink]=st(n.status),pl=n.status==='PLANNED';
+  const t=n.title||'';const short=t.length>9?t.slice(0,9)+'…':t;
+  return `<g class="node${sel===n.id?' sel':''}${n.status==='RUNNING'?' pulse':''}" data-id="${esc(n.id)}" tabindex="0" role="button" aria-label="${esc(n.id+' '+t+' '+st(n.status)[1])}">
+   <title>${esc(n.id+'  '+t+'\n'+st(n.status)[1])}</title>
+   <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" fill="${fill}" stroke="${pl?'var(--mute)':'var(--line)'}" ${pl?'stroke-dasharray="5 4"':''} stroke-width="1.5"/>
+   <text class="id" x="${x+10}" y="${y+20}" style="fill:${ink||'#0b1433'}">${esc(n.id)}</text>
+   <text x="${x+10}" y="${y+38}" style="fill:${ink||'#0b1433'}">${esc(short)}</text>
+   ${n.unanswered?`<circle cx="${x+w-12}" cy="${y+12}" r="7" fill="var(--red)"/><text x="${x+w-12}" y="${y+16}" text-anchor="middle" style="font-size:11px;font-weight:800">${n.unanswered}</text>`:''}
+  </g>`;
+}
+function arrow(a,b){
+  const x1=a.x+NW,y1=a.y+NH/2,x2=b.x-4,y2=b.y+NH/2,mx=(x1+x2)/2;
+  return `<path d="M${x1} ${y1} C${mx} ${y1},${mx} ${y2},${x2} ${y2}" fill="none" stroke="var(--mute)" stroke-width="1.5" marker-end="url(#ah)"/>`;
+}
+function draw(){
+  const g=$('g'),{L,H}=layout();
+  const maxc=Math.max(2,...S.phases.flatMap(p=>p.tasks.map(t=>t._c||0)));
+  const W=Math.max(LW+(maxc+1)*CX+30,g.parentElement.clientWidth||700);
+  let s=`<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--mute)"/></marker></defs>`;
+  for(const l of L){
+    if(l.k==='ctrl'){
+      s+=`<text x="16" y="${l.y+30}" class="id">控制</text>`;
+      const pos=S.control.map((c,j)=>({c,x:LW+j*CX,y:l.y}));
+      pos.forEach((p,j)=>{if(j)s+=arrow(pos[j-1],p);s+=box(p.c,p.x,p.y)});
+      continue;
+    }
+    const p=l.p,tasks=p.tasks.filter(t=>t.type==='task'),done=tasks.filter(t=>DONE.has(t.status)).length,n=tasks.length;
+    s+=`<rect x="6" y="${l.y-4}" width="${W-12}" height="${l.h}" rx="8" fill="none" stroke="var(--line)"/>`;
+    s+=`<g class="lane" data-lane="${esc(p.id)}" tabindex="0" role="button" aria-expanded="${!l.col}" aria-label="${esc(p.id)} 收合或展開">
+      <text x="16" y="${l.y+20}" class="id">${l.col?'▸':'▾'} ${esc(p.id)}</text>
+      <text x="16" y="${l.y+38}" style="fill:var(--mute);font-size:12px">${esc((p.title||'').slice(0,10))}</text></g>`;
+    s+=`<g class="node${sel===p.id?' sel':''}" data-id="${esc(p.id)}" tabindex="0" role="button" aria-label="${esc(p.id)} 階段詳情"><rect x="16" y="${l.y+44}" width="${LW-30}" height="0.1" fill="none"/><text x="16" y="${l.y+58}" style="font-size:12px;fill:${st(p.status)[0]==='transparent'?'var(--mute)':st(p.status)[0]};text-decoration:underline">${esc(st(p.status)[1])}</text></g>`;
+    if(l.col){
+      const bw=Math.min(380,W-LW-60),pct=n?done/n:0;
+      s+=`<rect x="${LW}" y="${l.y+14}" width="${bw}" height="12" rx="6" fill="var(--bg)" stroke="var(--line)"/><rect x="${LW}" y="${l.y+14}" width="${bw*pct}" height="12" rx="6" fill="var(--teal)"/>`;
+      const waiting=p.tasks.filter(t=>t.status==='BLOCKED'||t.status==='FAIL').length;
+      s+=`<text x="${LW}" y="${l.y+46}" style="fill:var(--mute)">${n?`${done}/${n} 個任務完成`:'尚未拆解任務'}${waiting?`　⚠ ${waiting} 個等待 Owner`:''}　（點階段名稱展開）</text>`;
+      continue;
+    }
+    const pos={};
+    p.tasks.forEach(t=>{pos[t.id]={x:LW+t._c*CX,y:l.y+16+t._r*(NH+22)}});
+    p.tasks.forEach(t=>t.depends.forEach(d=>{if(pos[d])s+=arrow(pos[d],pos[t.id])}));
+    p.tasks.forEach(t=>{s+=box(t,pos[t.id].x,pos[t.id].y)});
+  }
+  g.setAttribute('width',W);g.setAttribute('height',H);g.setAttribute('viewBox',`0 0 ${W} ${H}`);g.innerHTML=s;
+  g.querySelectorAll('.node').forEach(el=>{const go=()=>select(el.dataset.id);el.onclick=go;el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go()}}});
+  g.querySelectorAll('.lane').forEach(el=>{const t=()=>{const id=el.dataset.lane,p=S.phases.find(x=>x.id===id);collapsed[id]=!(collapsed[id]??(EXPAND_ALL?false:DONE.has(p.status)));localStorage.setItem('pg-collapsed',JSON.stringify(collapsed));draw()};el.onclick=t;el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();t()}}});
+  $('legend').innerHTML=['PLANNED','READY','RUNNING','BLOCKED','FAIL','OK','ACCEPTED','MERGED'].map(k=>`<span class="lg"><span class="sw" style="background:${st(k)[0]};${k==='PLANNED'?'border-style:dashed':''}"></span>${st(k)[1]}</span>`).join('')+'<span class="lg">紅色數字＝未回答的問題</span>';
+}
+
+/* ---------- 側欄：Owner 待辦 ---------- */
+function copyBtn(text){return `<button class="ghost" data-copy="${esc(text)}">複製</button>`}
+/* 核准題：只能經由 pgraph approve 或這裡的按鈕記錄（會寫入 approvals.log 與核准者） */
+function approvalBox(id,q){
+  const cli=`pgraph approve ${id} ${q.q}`;
+  const warn=q.typedOnly?'<div class="warn">檔案中已經手寫回答，但核准必須經由下方按鈕或 pgraph approve 記錄才算數。</div>':'';
+  const act=window.__PG_TOKEN__
+    ?`<textarea class="cmt" data-for="${esc(id+' '+q.q)}" rows="2" placeholder="意見（不核准時必填）"></textarea><div class="row"><button data-approve="APPROVE" data-id="${esc(id)}" data-q="${esc(q.q)}">核准</button><button class="ghost" data-approve="REJECT" data-id="${esc(id)}" data-q="${esc(q.q)}">不核准</button></div>`
+    :`<div class="muted">在專案目錄執行：</div><pre class="cmd">${esc(cli)}</pre>${copyBtn(cli)}`;
+  return `<div class="approval"><div><b>核准題 ${esc(q.q)}</b>（第 ${q.round} 輪）${esc(q.title.replace(/\[核准\]|【核准】/,'').trim())}</div>${warn}${act}</div>`;
+}
+document.addEventListener('click',async e=>{
+  const b=e.target.closest('[data-approve]');if(!b)return;
+  const id=b.dataset.id,q=b.dataset.q,action=b.dataset.approve;
+  const ta=document.querySelector(`textarea.cmt[data-for="${CSS.escape(id+' '+q)}"]`);const comment=ta?ta.value.trim():'';
+  if(action==='REJECT'&&!comment){alert('不核准時請填寫意見，節點會依照你的意見處理。');ta&&ta.focus();return}
+  if(!confirm(`${action==='APPROVE'?'核准':'不核准'} ${id} ${q}？
+核准者會記錄為 git 設定的 user.name / user.email。`))return;
+  b.disabled=true;
+  try{
+    const r=await fetch('api/approve',{method:'POST',headers:{'Content-Type':'application/json','X-PG-Token':window.__PG_TOKEN__},body:JSON.stringify({id,q,action,comment})});
+    const d=await r.json();
+    if(!d.ok)throw new Error(d.error||r.status);
+    alert(`已記錄：${d.id} ${d.q} ${d.action==='APPROVE'?'核准':'不核准'}（${d.by}）
+
+下一步執行：
+${d.next}`);
+    if(ta)ta.value='';lastKey='';poll();
+  }catch(err){alert('記錄失敗：'+err.message);b.disabled=false}
+});
+function drawTodo(){
+  const P=S.pending;let h='<h2>Owner 待辦</h2>';
+  const items=[];
+  P.answer.forEach(a=>items.push(`<li><div class="row"><b>${esc(a.id)}</b>${chip('BLOCKED')}</div>${(a.approvals||[]).map(q=>approvalBox(a.id,q)).join('')}<div>有 ${a.count} 題等待回答${(a.approvals||[]).length?'（含核准題）':''}，其他問題填寫：</div><div class="row"><code>${esc(a.file)}</code>${copyBtn(a.file)}</div><div class="muted">回答後執行：</div><pre class="cmd">${esc(a.command)}</pre>${copyBtn(a.command)}</li>`));
+  P.decide.forEach(d=>items.push(`<li><div class="row"><b>${esc(d.id)}</b>${chip('FAIL')}</div><div>等待決定，寫入：</div><div class="row"><code>${esc(d.file)}</code>${copyBtn(d.file)}</div><div class="muted">寫好後喚醒 ${esc(d.then)}</div></li>`));
+  if(P.runnable.length)items.push(`<li><b>可以執行</b>（可同時執行）${P.runnable.map(r=>`<div class="row" style="margin-top:6px"><span>${esc(r.id)}</span>${copyBtn(r.command)}</div><pre class="cmd">${esc(r.command)}</pre>`).join('')}</li>`);
+  if(!items.length&&S.lastNext)items.push(`<li><div>沒有等待 Owner 的事項。最近完成的節點 <b>${esc(S.lastNext.id)}</b> 的 NEXT：</div><pre class="cmd">${esc(S.lastNext.text)}</pre></li>`);
+  if(!items.length)items.push('<li class="muted">沒有等待 Owner 的事項。</li>');
+  $('todo').innerHTML=h+`<ul class="todo">${items.join('')}</ul>`;
+}
+
+/* ---------- 側欄：節點詳情 ---------- */
+function select(id){sel=id;const n=find(id);tab=n&&(n.files.report?'report':n.files.brief?'brief':Object.keys(n.files)[0]);drawDetail();if(view==='flow')draw()}
+function drawDetail(){
+  const n=sel&&find(sel);
+  if(!n){$('detail').innerHTML='<h2>節點詳情</h2><p class="muted">點擊流程圖上的節點，查看 Brief、Report、問題與 NEXT。點擊階段名稱可以收合或展開。</p>';return}
+  const m=n.reportMeta||{},kv=[['類型',n.type],['狀態',chip(n.status)],['引擎',n.engine],['branch',n.branch],['嘗試',n.attempt>1?n.attempt:''],['依賴',n.depends.join(', ')],['涵蓋',n.covers.join(', ')],['commit',m.commit]].filter(x=>x[1]);
+  const keys=Object.keys(n.files);
+  if(!keys.includes(tab))tab=keys[0];
+  let body=keys.length?`<div class="tabs" role="tablist">${keys.map(k=>`<button role="tab" data-tab="${k}" aria-selected="${k===tab}">${FILE_LABEL[k]||k}</button>`).join('')}</div><div class="row"><span class="muted">${esc(S.project.state)}/nodes/${esc(n.id.split('.').join('/'))}/${esc(tab)}.md</span>${copyBtn(n.files[tab])}</div><pre>${esc(n.files[tab])}</pre>`:'<p class="muted">這個節點還沒有任何檔案（只在計畫中列出）。</p>';
+  $('detail').innerHTML=`<h2>${esc(n.id)} ${esc(n.title||'')}</h2><dl class="kv">${kv.map(([k,v])=>`<dt>${k}</dt><dd>${k==='狀態'?v:esc(v)}</dd>`).join('')}</dl>${body}`;
+  $('detail').querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;drawDetail()});
+}
+
+/* ---------- 規格追溯、事件 ---------- */
+function drawTrace(){
+  if(!S.specFound){$('trace').innerHTML='<p class="muted" style="padding:10px">工作庫中還沒有 SPECS.md（DESIGN 在 Owner 核准規格後才會建立）。</p>';return}
+  $('trace').innerHTML=`<table><thead><tr><th>編號</th><th>標題</th><th>版本</th><th>驗收摘要</th><th>實作的任務</th></tr></thead><tbody>${S.reqs.map(r=>`<tr class="${r.coveredBy.length||/REMOVED/i.test(r.status)?'':'gap'}"><td><b>${esc(r.id)}</b></td><td>${esc(r.title)}</td><td>${esc(r.version)}</td><td>${esc(r.summary.replace(/`/g,''))}</td><td>${r.coveredBy.map(t=>`<a href="#" data-id="${esc(t.id)}" style="color:inherit;text-decoration:none">${chip(t.status).replace('>'+esc(st(t.status)[1]),'>'+esc(t.id))}</a>`).join(' ')||'<span style="color:var(--red)">沒有任務涵蓋</span>'}</td></tr>`).join('')}</tbody></table>`;
+  $('trace').querySelectorAll('[data-id]').forEach(a=>a.onclick=e=>{e.preventDefault();select(a.dataset.id)});
+}
+function drawEvents(){
+  $('events').innerHTML=[...S.events].reverse().map(e=>`<div class="ev"><span class="muted">${esc(fmt(e.t))}</span><b>${esc(e.id)}</b><span>${ST[e.status]?chip(e.status):esc(e.status)}</span><span class="muted">${esc(e.text)}</span></div>`).join('')||'<p class="muted">沒有事件。</p>';
+}
+
+/* ---------- 共用 ---------- */
+function render(){
+  const p=S.project;
+  document.title=`${p.name} · Project Graph`;
+  $('title').textContent=p.name;
+  $('meta').textContent=`${p.repo}　·　框架 ${p.version}　·　${p.profile}　·　${p.adoption==='brownfield'?'既有專案':'新專案'}　·　主線 ${p.base}`;
+  drawTodo();drawDetail();
+  if(view==='flow')draw();if(view==='trace')drawTrace();if(view==='events')drawEvents();
+}
+/* 複製：優先用 Clipboard API；不可用時（瀏覽器限制、權限被拒）退回 execCommand */
+function copyText(text){
+  if(navigator.clipboard&&window.isSecureContext)return navigator.clipboard.writeText(text).catch(()=>legacyCopy(text));
+  return legacyCopy(text);
+}
+function legacyCopy(text){
+  return new Promise((ok,fail)=>{
+    const ta=document.createElement('textarea');ta.value=text;ta.setAttribute('readonly','');
+    ta.style.cssText='position:fixed;top:0;left:0;opacity:0';document.body.appendChild(ta);ta.select();
+    let done=false;try{done=document.execCommand('copy')}catch{}
+    ta.remove();done?ok():fail(new Error('copy failed'));
+  });
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-copy]');if(!b)return;
+  const t=b.textContent;
+  copyText(b.dataset.copy).then(()=>{b.textContent='已複製'},()=>{b.textContent='複製失敗，請手動選取'}).finally(()=>setTimeout(()=>b.textContent=t,1500));
+});
+$('nav').querySelectorAll('button').forEach(b=>b.onclick=()=>{view=b.dataset.v;$('nav').querySelectorAll('button').forEach(x=>x.toggleAttribute('aria-current',x===b));['flow','trace','events'].forEach(v=>$('v-'+v).classList.toggle('hidden',v!==view));render()});
+addEventListener('resize',()=>{if(S&&view==='flow')draw()});
+
+/* 自動更新：只有內容真的改變才重畫（忽略每次都不同的 generatedAt）；
+   使用者正在選取文字時延後重畫，避免選取被清除。 */
+let lastKey='',pendingState=null;
+const selecting=()=>{const a=document.activeElement;if(a&&a.tagName==='TEXTAREA'&&a.value)return true;const s=window.getSelection();return s&&!s.isCollapsed&&s.toString().length>0};
+document.addEventListener('focusout',()=>setTimeout(applyPending,300));
+function applyPending(){if(pendingState&&!selecting()){S=pendingState;pendingState=null;render()}}
+document.addEventListener('selectionchange',()=>{if(pendingState&&!selecting())setTimeout(applyPending,300)});
+async function poll(){
+  try{
+    const r=await fetch('api/state',{cache:'no-store'});const txt=await r.text();
+    const data=JSON.parse(txt),key=JSON.stringify({...data,generatedAt:0});
+    if(key!==lastKey){lastKey=key;pendingState=data;applyPending()}
+    $('live').textContent=(pendingState?'有新的變更，取消選取後更新　':'即時：每 3 秒檢查　')+'最後檢查 '+fmt(Date.now());
+  }catch(e){$('live').textContent='無法連線到 pgraph view（服務是否已經結束？）'}
+}
+if(window.__PG_STATE__){S=window.__PG_STATE__;$('live').textContent='快照：'+fmt(S.generatedAt);render()}
+else{poll();setInterval(poll,3000)}
+</script>
+</body>
+</html>

@@ -1,0 +1,44 @@
+# Project Graph 設定（由 pgraph install 產生，Owner 可以修改）
+
+framework:
+  version: {{version}}
+  source: "{{framework_path}}"
+
+language: zh-TW               # 節點撰寫文件與回覆使用的語言
+profile: {{profile}}          # lite | standard | full
+mode: manual                  # manual：Owner 執行 NEXT | auto：由 runner 執行（尚未實作）
+adoption: {{adoption}}        # greenfield | brownfield
+isolation: worktree           # worktree | none
+auto_retry: 0
+merge: direct                 # direct | pr（pr 尚未實作）
+
+repo: "{{repo}}"
+state_dir: "{{state}}"
+worktree_dir: "{{state}}/worktrees"
+base_branch: {{base_branch}}
+baseline:
+  commit: {{baseline}}
+  known_failures: unknown     # 既有專案：基準 commit 上已知會失敗的測試數
+
+# 各引擎的啟動指令。{prompt}、{state} 由節點在組合 NEXT 時填入。
+# Claude：提示詞必須緊接在 -p 之後（--add-dir 與 --allowedTools 會吃掉後面所有的值）。
+#         節點會在 --allowedTools 後面，為 commands 中的每個指令附加 "Bash(<指令>:*)"。
+engines:
+  claude: '{{engine_claude}}'
+  codex: '{{engine_codex}}'
+prompt: 'Execute Project Graph node {id} per {state}/PROTOCOL.md'
+next: 'cd "{cwd}"; {run}'     # 以 ; 串接：Windows PowerShell 5.1 不支援 &&
+
+defaults:                     # 各類節點使用的引擎；Brief 的 engine 欄位可以覆寫
+  init: {{engine}}
+  design: {{engine}}
+  manage: {{engine}}
+  phase: {{engine}}
+  task: {{engine}}
+  review: {{engine}}
+
+# 專案的指令，由 INIT 或 DESIGN 填入；驗收、查核與引擎的允許清單共用。
+# 例：setup: npm ci / test: npm test
+commands: {}                  # DESIGN 填寫：setup、build、test、help（執行產出物顯示說明與版本）、run
+
+worktree_copy: []             # 需要複製到 worktree 的未追蹤檔案（由 Owner 明確列出）

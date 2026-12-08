@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Project Graph 視覺化原型</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;800&family=Red+Hat+Text:wght@400;600&family=Red+Hat+Mono:wght@400&display=swap">
+<style>
+/* VOICE work: an engineer's control-room view of a project, dense and exact
+   IDEA a weather chart for the project: lanes as pressure bands, status as colour-coded cells, a CR as a front moving through
+   PICTURE the live flow graph: control lane plus one lane per phase, tasks placed by dependency depth, recoloured by each mode
+   COLOUR navy #0b1433 ground in both themes; blue #3b4fd8 running, teal #4fc1c6 done, yellow #f7e463 waiting, red #e8452c failed
+   TYPE Red Hat Display 800 for titles and node ids + Red Hat Text for body
+   LAYOUT laptop: title row with mode tabs, graph full width, then panel; >1100px graph and panel side by side; phone: stacked */
+:root{color-scheme:dark;--bg:#0b1433;--bg2:#121d45;--line:#2a3870;--ink:#eef1fb;--mute:#9aa6cf;--blue:#3b4fd8;--teal:#4fc1c6;--yel:#f7e463;--red:#e8452c;--org:#f39a3d;--sky:#8fb0ff}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink)}
+body{font:16px/1.55 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;letter-spacing:-.02em;line-height:1.05;margin:0}
+h1{font-weight:800;font-size:clamp(28px,4vw,40px);text-wrap:balance}
+h2{font-weight:800;font-size:20px;margin-bottom:10px}
+h3{font-weight:500;font-size:16px;margin:16px 0 6px}
+header{padding:24px max(4vw,16px) 12px;display:flex;flex-wrap:wrap;gap:12px 28px;align-items:end;justify-content:space-between}
+header p{margin:6px 0 0;color:var(--mute);font-size:14px}
+nav{display:flex;flex-wrap:wrap;gap:6px}
+nav a{color:var(--ink);text-decoration:none;padding:10px 16px;border:1px solid var(--line);border-radius:999px;font-weight:600;font-size:15px;min-height:44px;display:inline-flex;align-items:center}
+nav a:hover{border-color:var(--sky)}
+nav a[aria-current=page]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--yel);outline-offset:2px}
+main{display:grid;gap:16px;padding:0 max(4vw,16px) 40px}
+@media(min-width:1100px){main{grid-template-columns:minmax(0,1fr) 360px;align-items:start}}
+.stage{background:var(--bg2);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.bar{display:flex;flex-wrap:wrap;gap:8px 16px;padding:10px 14px;border-bottom:1px solid var(--line);font-size:14px;color:var(--mute);align-items:center}
+.lg{display:inline-flex;align-items:center;gap:6px}
+.sw{width:12px;height:12px;border-radius:3px;display:inline-block}
+.scroll{overflow-x:auto}
+#g{display:block}
+#g text{font-family:"Red Hat Text",sans-serif;font-size:13px;fill:var(--ink)}
+#g .id{font-family:"Red Hat Display",sans-serif;font-weight:800;font-size:14px}
+#g .node{cursor:pointer}
+#g .node:hover rect,#g .node:hover polygon{stroke:var(--ink)}
+.panel{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+.panel p{margin:6px 0;font-size:15px}
+.muted{color:var(--mute);font-size:14px}
+ul.todo{list-style:none;margin:0;padding:0}
+ul.todo li{padding:8px 0;border-top:1px solid var(--line);font-size:15px;display:flex;gap:10px;align-items:baseline}
+ul.todo li b{font-family:"Red Hat Display";white-space:nowrap}
+button{font:600 15px "Red Hat Text",sans-serif;color:var(--bg);background:var(--ink);border:0;border-radius:8px;padding:10px 14px;min-height:44px;cursor:pointer}
+button.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button:hover{filter:brightness(1.1)}
+code,pre{font-family:"Red Hat Mono",monospace;font-size:13px}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:6px 6px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--mute);font-weight:600}
+td.c{text-align:center;cursor:pointer}
+tr.on td{background:#1b2a66}
+label.ck{display:flex;gap:10px;align-items:center;padding:6px 0;font-size:15px;cursor:pointer;min-height:40px}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--yel)}
+select{font:16px "Red Hat Text";background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:8px;min-height:44px;width:100%}
+.steps{counter-reset:s;list-style:none;padding:0;margin:8px 0}
+.steps li{counter-increment:s;padding:6px 0 6px 34px;position:relative;font-size:14px}
+.steps li::before{content:counter(s);position:absolute;left:0;top:5px;width:24px;height:24px;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;font-size:12px}
+.steps li.done::before{background:var(--teal);color:var(--bg);border-color:var(--teal)}
+.pats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.pat{border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--bg)}
+.pat svg{width:100%;height:44px;display:block;margin:6px 0}
+.pat b{font-family:"Red Hat Display";font-size:15px}
+.pat p{font-size:13px;color:var(--mute);margin:2px 0 8px}
+.pat button{width:100%;padding:8px}
+.count{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;margin:8px 0}
+.kv{display:grid;grid-template-columns:7em minmax(0,1fr);gap:4px 10px;font-size:14px}
+.kv dt{color:var(--mute)}.kv dd{margin:0}
+.note{font-size:13px;color:var(--mute);padding:0 max(4vw,16px) 24px}
+@media(prefers-reduced-motion:no-preference){#g .pulse{animation:p 1.6s ease-in-out infinite}@keyframes p{50%{opacity:.35}}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Project Graph 視覺化原型</h1>
+    <p>範例專案「團隊請假系統」：P1 已合併，P2 進行中，P3 尚在粗略規劃</p>
+  </div>
+  <nav id="nav">
+    <a href="#view">流程圖</a>
+    <a href="#trace">追溯</a>
+    <a href="#change">變更模擬</a>
+    <a href="#compose">組裝</a>
+  </nav>
+</header>
+<main>
+  <section class="stage">
+    <div class="bar" id="legend"></div>
+    <div class="scroll"><svg id="g" role="img" aria-label="專案流程圖：控制節點與各階段任務、依賴與狀態"></svg></div>
+  </section>
+  <aside class="panel" id="panel"></aside>
+</main>
+<p class="note">範例資料為虛構，用來示範框架規格 v0.5 的第 9、11、13 節。點擊階段名稱可以收合或展開；點擊節點可以看詳情。</p>
+<script>
+{
+const REQ=[
+ {id:'REQ-01',t:'員工送出請假申請',v:'1.0'},
+ {id:'REQ-02',t:'主管審核（核准或退回）',v:'1.0'},
+ {id:'REQ-03',t:'假別與剩餘天數計算',v:'1.0'},
+ {id:'REQ-04',t:'團隊請假行事曆',v:'1.0'},
+ {id:'REQ-05',t:'Email 通知',v:'1.0'},
+ {id:'REQ-06',t:'管理報表匯出',v:'1.0'},
+ {id:'REQ-07',t:'代理人設定',v:'1.0'}
+];
+const CTRL=[{id:'INIT',st:'OK'},{id:'DESIGN',st:'OK'},{id:'MANAGE',st:'RUNNING'}];
+const base=()=>[
+ {id:'P1',t:'資料與核心流程',open:false,tasks:[
+  {id:'T1',t:'資料模型',covers:['REQ-01','REQ-02','REQ-03'],dep:[],st:'OK',m:'main'},
+  {id:'T2',t:'申請 API',covers:['REQ-01'],dep:['T1'],st:'OK',m:'main',rv:'OK'},
+  {id:'T3',t:'審核 API',covers:['REQ-02'],dep:['T1'],st:'OK',m:'main',rv:'OK'},
+  {id:'T4',t:'整合測試',kind:'integ',covers:['REQ-01','REQ-02'],dep:['T2','T3'],st:'OK',m:'main'}]},
+ {id:'P2',t:'計算與介面',open:true,tasks:[
+  {id:'T1',t:'假別計算',covers:['REQ-03'],dep:[],st:'OK',m:'phase',rv:'OK'},
+  {id:'T2',t:'申請畫面',covers:['REQ-01'],dep:[],st:'RUNNING',eng:'codex'},
+  {id:'T3',t:'剩餘天數顯示',covers:['REQ-03'],dep:['T1'],st:'BLOCKED',by:'spec',q:'半天假如何扣除？規格只定義以「天」為單位。'},
+  {id:'T4',t:'審核畫面',covers:['REQ-02'],dep:[],st:'FAIL',att:1,why:'e2e 測試：退回原因欄位未送出'},
+  {id:'T5',t:'行事曆',covers:['REQ-04'],dep:[],st:'READY',eng:'codex'},
+  {id:'T6',t:'整合驗收',kind:'integ',covers:['REQ-01','REQ-02','REQ-03','REQ-04'],dep:['T2','T3','T4','T5'],st:'PLANNED'}]},
+ {id:'P3',t:'通知與報表',open:true,tasks:[
+  {id:'T1',t:'通知',covers:['REQ-05'],dep:[],st:'PLANNED'},
+  {id:'T2',t:'報表匯出',covers:['REQ-06'],dep:[],st:'PLANNED'}]}
+];
+let PH=base();
+const ST={OK:['var(--teal)','完成'],RUNNING:['var(--blue)','執行中'],READY:['var(--sky)','可執行'],REVIEW:['var(--sky)','覆核中'],BLOCKED:['var(--yel)','等待回答'],FAIL:['var(--red)','失敗'],PLANNED:['transparent','已規劃'],HOLD:['var(--yel)','暫停']};
+const DS={KEEP:['#33416f','不受影響'],REPLAN:['var(--sky)','重新規劃'],REVISE:['var(--yel)','修改 Brief'],REWORK:['var(--org)','重做'],FIX:['var(--org)','新增修正任務'],REVERIFY:['var(--teal)','重新驗收'],WAIT:['#6a77a8','等待上游'],CANCEL:['var(--red)','取消']};
+const KIND={task:'任務',integ:'整合',spike:'探勘',gate:'關卡'};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let mode='view',sel=null,hiReq=null,chg={reqs:new Set(['REQ-03']),type:'change'};
+const allTasks=()=>PH.flatMap(p=>p.tasks.map(t=>({...t,ph:p.id,fid:p.id+'.'+t.id})));
+const g=document.getElementById('g'),panel=document.getElementById('panel'),legend=document.getElementById('legend');
+
+function disposition(){
+ const out={},C=chg.reqs,ty=chg.type,ts=allTasks(),direct=new Set();
+ ts.forEach(t=>{if(t.covers.some(r=>C.has(r)))direct.add(t.fid)});
+ const down=new Set(),q=[...direct];
+ while(q.length){const f=q.shift();ts.forEach(t=>{if(t.dep.some(d=>t.ph+'.'+d===f)&&!direct.has(t.fid)&&!down.has(t.fid)){down.add(t.fid);q.push(t.fid)}})}
+ ts.forEach(t=>{
+  let d='KEEP';
+  if(direct.has(t.fid)){
+   const only=t.covers.every(r=>C.has(r));
+   if(ty==='clarify')d=(t.st==='PLANNED')?'REPLAN':(t.st==='OK'?'KEEP':'REVISE');
+   else if(ty==='remove'&&only)d=t.m==='main'?'FIX':'CANCEL';
+   else if(t.st==='PLANNED')d='REPLAN';
+   else if(t.st==='READY'||t.st==='FAIL'||t.st==='BLOCKED')d='REVISE';
+   else if(t.st==='RUNNING')d='REWORK';
+   else d=t.m==='main'?'FIX':'REWORK';
+  }else if(down.has(t.fid)&&ty!=='clarify')d=t.st==='OK'?'REVERIFY':(t.st==='PLANNED'?'KEEP':'WAIT');
+  out[t.fid]=d;
+ });
+ return out;
+}
+
+const NW=128,NH=46,CX=168,LW=150,TOP=16;
+function layout(){
+ const L=[];let y=TOP;
+ L.push({k:'ctrl',y,h:NH+28});y+=NH+28+8;
+ PH.forEach(p=>{
+  if(!p.open){L.push({k:'ph',p,y,h:44});y+=52;return}
+  const depth={};const d=t=>depth[t.id]??(depth[t.id]=t.dep.length?1+Math.max(...t.dep.map(x=>d(p.tasks.find(z=>z.id===x)))):0);
+  p.tasks.forEach(d);const col={};
+  p.tasks.forEach(t=>{const c=depth[t.id];t._c=c;t._r=(col[c]=(col[c]??-1)+1)});
+  const rows=Math.max(1,...Object.values(col).map(v=>v+1));
+  const h=rows*(NH+30)+20;L.push({k:'ph',p,y,h});y+=h+8;
+ });
+ return {L,H:y+8};
+}
+
+function nodeShape(x,y,fill,stroke,kind,dash){
+ const da=dash?' stroke-dasharray="5 4"':'';
+ if(kind==='gate')return `<polygon points="${x+12},${y} ${x+NW-12},${y} ${x+NW},${y+NH/2} ${x+NW-12},${y+NH} ${x+12},${y+NH} ${x},${y+NH/2}" fill="${fill}" stroke="${stroke}" stroke-width="2"${da}/>`;
+ let s=`<rect x="${x}" y="${y}" width="${NW}" height="${NH}" rx="${kind==='spike'?NH/2:7}" fill="${fill}" stroke="${stroke}" stroke-width="2"${da}/>`;
+ if(kind==='integ')s+=`<rect x="${x+4}" y="${y+4}" width="${NW-8}" height="${NH-8}" rx="5" fill="none" stroke="${stroke}" stroke-opacity=".6"/>`;
+ return s;
+}
+function look(t){
+ if(mode==='change'){const d=DISP[t.fid]||'KEEP';return {fill:DS[d][0],ink:['KEEP','WAIT','REPLAN'].includes(d)?'var(--ink)':'#0b1433',dash:d==='REPLAN',dim:d==='KEEP',tag:DS[d][1]}}
+ if(mode==='trace'&&hiReq){const on=t.covers.includes(hiReq);return {fill:on?'var(--yel)':'#1a2550',ink:on?'#0b1433':'var(--mute)',dim:!on,dash:t.st==='PLANNED'}}
+ const c=ST[t.st]||ST.PLANNED,pl=t.st==='PLANNED';
+ return {fill:pl?'var(--bg2)':c[0],ink:(pl||t.st==='RUNNING'||t.st==='FAIL')?'var(--ink)':'#0b1433',dash:pl,pulse:t.st==='RUNNING'};
+}
+let DISP={};
+function draw(){
+ DISP=mode==='change'?disposition():{};
+ const {L,H}=layout();let maxc=0;
+ PH.forEach(p=>p.tasks.forEach(t=>maxc=Math.max(maxc,t._c||0)));
+ const W=Math.max(LW+(maxc+1)*CX+60,LW+3*CX+40,(g.parentElement.clientWidth||700));
+ let s=`<defs><marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L8,4L0,8z" fill="#7f8cc0"/></marker><marker id="ay" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L8,4L0,8z" fill="var(--yel)"/></marker></defs>`;
+ const pos={};
+ L.forEach((l,i)=>{
+  s+=`<rect x="0" y="${l.y-4}" width="${W}" height="${l.h}" fill="${i%2?'#0f1a40':'transparent'}"/>`;
+  if(l.k==='ctrl'){
+   s+=`<text x="16" y="${l.y+NH/2+14}" class="id" fill="var(--mute)">控制</text>`;
+   CTRL.forEach((c,j)=>{const x=LW+j*CX,y=l.y+10;pos[c.id]={x,y};
+    const crHit=mode==='change'&&c.id==='DESIGN';
+    const f=crHit?'var(--yel)':(ST[c.st][0]);
+    s+=`<g class="node" data-id="${c.id}">${nodeShape(x,y,f,crHit?'var(--yel)':f)}<text x="${x+12}" y="${y+28}" class="id" fill="#0b1433" style="fill:#0b1433">${c.id}</text></g>`;
+    if(j)s+=`<path d="M${x-CX+NW},${y+NH/2}H${x-2}" stroke="#7f8cc0" stroke-width="1.5" marker-end="url(#ar)"/>`});
+   return;
+  }
+  const p=l.p,done=p.tasks.filter(t=>t.st==='OK').length,n=p.tasks.length;
+  s+=`<g class="node" data-ph="${p.id}"><rect x="8" y="${l.y+2}" width="${LW-24}" height="38" rx="6" fill="transparent"/><text x="16" y="${l.y+18}" class="id">${p.open?'▾':'▸'} ${p.id}</text><text x="16" y="${l.y+35}" fill="var(--mute)" style="fill:var(--mute)">${esc(p.t)}</text></g>`;
+  if(!p.open){
+   const bw=Math.min(360,W-LW-40);
+   s+=`<rect x="${LW}" y="${l.y+12}" width="${bw}" height="14" rx="7" fill="#1e2b5e"/><rect x="${LW}" y="${l.y+12}" width="${bw*done/n}" height="14" rx="7" fill="var(--teal)"/><text x="${LW+bw+12}" y="${l.y+24}">${done}/${n} 完成${p.tasks.some(t=>t.m==='main')?'・已合併 main':''}</text>`;
+   if(mode==='change'){const hit=p.tasks.filter(t=>DISP[p.id+'.'+t.id]&&DISP[p.id+'.'+t.id]!=='KEEP').length;if(hit)s+=`<text x="${LW}" y="${l.y+42}" fill="var(--org)" style="fill:var(--org)">${hit} 個節點受影響，展開查看</text>`}
+   return;
+  }
+  p.tasks.forEach(t=>{const x=LW+t._c*CX,y=l.y+12+t._r*(NH+30);pos[p.id+'.'+t.id]={x,y}});
+  p.tasks.forEach(t=>t.dep.forEach(d=>{const a=pos[p.id+'.'+d],b=pos[p.id+'.'+t.id];if(!a||!b)return;
+   const x1=a.x+NW,y1=a.y+NH/2,x2=b.x-3,y2=b.y+NH/2,mxx=(x1+x2)/2;
+   s+=`<path d="M${x1},${y1}C${mxx},${y1} ${mxx},${y2} ${x2},${y2}" fill="none" stroke="#7f8cc0" stroke-width="1.5" marker-end="url(#ar)"/>`}));
+  p.tasks.forEach(t=>{
+   const f=p.id+'.'+t.id,{x,y}=pos[f],lk=look({...t,fid:f}),on=sel===f;
+   s+=`<g class="node${lk.pulse?' pulse':''}" data-id="${f}" opacity="${lk.dim?.45:1}">${nodeShape(x,y,lk.fill,on?'var(--ink)':(lk.fill==='var(--bg2)'?'#6a77a8':lk.fill),t.kind,lk.dash)}`;
+   s+=`<text x="${x+10}" y="${y+19}" class="id" style="fill:${lk.ink}">${t.id}${t.att?' #'+t.att:''}</text><text x="${x+10}" y="${y+36}" style="fill:${lk.ink}">${esc(t.t)}</text></g>`;
+   if(t.rv&&mode!=='change')s+=`<g><rect x="${x+NW-30}" y="${y-9}" width="30" height="18" rx="9" fill="var(--bg)" stroke="var(--teal)"/><text x="${x+NW-23}" y="${y+4}" style="font-size:11px;fill:var(--teal)">R1</text></g>`;
+   if(mode==='change'&&lk.tag&&!lk.dim)s+=`<text x="${x}" y="${y+NH+15}" style="font-size:12px;fill:var(--mute)">${lk.tag}</text>`;
+   if(mode==='view'&&(t.st==='BLOCKED'||t.st==='FAIL'))s+=`<circle cx="${x+NW}" cy="${y}" r="9" fill="var(--bg)" stroke="${t.st==='FAIL'?'var(--red)':'var(--yel)'}" stroke-width="2"/><text x="${x+NW-3}" y="${y+5}" style="font-size:12px;font-weight:700;fill:${t.st==='FAIL'?'var(--red)':'var(--yel)'}">!</text>`;
+  });
+ });
+ if(mode==='change'||mode==='view'){
+  allTasks().filter(t=>t.st==='BLOCKED'&&t.by==='spec').forEach(t=>{const a=pos[t.fid],b=pos.DESIGN;if(!a||!b)return;
+   s+=`<path d="M${a.x+NW/2},${a.y}C${a.x+NW/2},${b.y+NH+40} ${b.x+NW/2},${b.y+NH+60} ${b.x+NW/2},${b.y+NH+3}" fill="none" stroke="var(--yel)" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#ay)"/><text x="${b.x+NW/2+8}" y="${b.y+NH+22}" style="font-size:12px;fill:var(--yel)">規格問題 → CR</text>`});
+ }
+ g.setAttribute('width',W);g.setAttribute('height',H);g.setAttribute('viewBox',`0 0 ${W} ${H}`);g.innerHTML=s;
+}
+
+function findTask(f){const [p,t]=f.split('.');const ph=PH.find(x=>x.id===p);return ph&&{ph,t:ph.tasks.find(x=>x.id===t)}}
+function detail(){
+ if(!sel)return '<p class="muted">點擊圖上的任務節點，查看 Brief 摘要、狀態與 NEXT 指令。</p>';
+ const r=findTask(sel);if(!r)return '';const t=r.t;
+ const eng=t.eng||'codex',cmd=`cd <專案>/.projectgraph/worktrees/${sel} && ${eng==='codex'?'codex exec':'claude -p'} "依 .projectgraph/PROTOCOL.md 執行節點 ${sel}"`;
+ let h=`<h3>${esc(sel)}・${esc(t.t)}</h3><dl class="kv"><dt>狀態</dt><dd>${esc((ST[t.st]||ST.PLANNED)[1])}（${t.st}）</dd><dt>類別</dt><dd>${KIND[t.kind||'task']}</dd><dt>涵蓋</dt><dd>${t.covers.map(esc).join('、')}</dd><dt>依賴</dt><dd>${t.dep.length?t.dep.map(d=>r.ph.id+'.'+d).join('、'):'無'}</dd><dt>branch</dt><dd><code>pg/${esc(sel)}</code>${t.m?'（已合併到 '+(t.m==='main'?'main':'pg/'+r.ph.id)+'）':''}</dd>${t.rv?'<dt>覆核</dt><dd>R1 OK</dd>':''}</dl>`;
+ if(t.q)h+=`<p><b>questions.md：</b>${esc(t.q)}</p>`;
+ if(t.why)h+=`<p><b>失敗原因：</b>${esc(t.why)}</p><p class="muted">等待 Owner 寫入 decision.md（RETRY、REVISE、SPLIT…）</p>`;
+ if(t.st==='READY')h+=`<p class="muted">NEXT</p><pre id="cmd">${esc(cmd)}</pre><button class="ghost" id="cp">複製指令</button>`;
+ return h;
+}
+function pView(){
+ const ts=allTasks(),blk=ts.filter(t=>t.st==='BLOCKED'),fl=ts.filter(t=>t.st==='FAIL'),rd=ts.filter(t=>t.st==='READY'),run=ts.filter(t=>t.st==='RUNNING');
+ const li=(a,c,txt)=>a.map(t=>`<li><b style="color:${c}">${t.fid}</b><span>${esc(t.t)}・${txt(t)}</span></li>`).join('');
+ return `<h2>待辦與進度</h2><ul class="todo">${li(blk,'var(--yel)',t=>t.by==='spec'?'規格問題，需回到 DESIGN':'待回答')}${li(fl,'var(--red)',()=>'失敗，待決定')}${li(rd,'var(--sky)',()=>'可以執行')}${li(run,'var(--blue)',()=>'執行中')}</ul>${detail()}`;
+}
+function pTrace(){
+ const ts=allTasks();
+ const rows=REQ.map(r=>{const c=ts.filter(t=>t.covers.includes(r.id));const ok=c.filter(t=>t.st==='OK').length;
+  return `<tr data-req="${r.id}" class="${hiReq===r.id?'on':''}"><td><b>${r.id}</b><br><span class="muted">${esc(r.t)}</span></td><td class="c">${c.length||'<span style="color:var(--red)">0</span>'}</td><td class="c">${ok}/${c.length}</td></tr>`}).join('');
+ const none=REQ.filter(r=>!ts.some(t=>t.covers.includes(r.id)));
+ return `<h2>規格追溯</h2><p class="muted">點擊條目，在圖上標出實現它的節點。</p><table><thead><tr><th>條目</th><th>節點數</th><th>完成</th></tr></thead><tbody>${rows}</tbody></table>${none.length?`<p style="color:var(--org)">${none.map(r=>r.id).join('、')} 尚未被任何節點涵蓋，MANAGE 展開下一個階段時應納入。</p>`:''}${detail()}`;
+}
+function pChange(){
+ const cnt={};Object.values(DISP).forEach(d=>cnt[d]=(cnt[d]||0)+1);
+ const ck=REQ.map(r=>`<label class="ck"><input type="checkbox" data-cr="${r.id}" ${chg.reqs.has(r.id)?'checked':''}> <span><b>${r.id}</b> ${esc(r.t)}</span></label>`).join('');
+ const hit=allTasks().filter(t=>DISP[t.fid]&&DISP[t.fid]!=='KEEP');
+ return `<h2>變更模擬：CR-001</h2><p class="muted">來源 P2.T3 的規格問題。勾選要變更的條目，圖上顯示 MANAGE 會提出的處置建議（README 9.4）。</p>
+ <label for="cty" class="muted">變更類型</label><select id="cty"><option value="clarify">clarify：釐清，不影響驗收</option><option value="change">change：修改需求</option><option value="remove">remove：刪除需求</option></select>
+ <div style="margin-top:8px">${ck}</div>
+ <div class="count">${Object.keys(DS).filter(k=>cnt[k]&&k!=='KEEP').map(k=>`<span class="lg"><span class="sw" style="background:${DS[k][0]}"></span>${DS[k][1]} ${cnt[k]}</span>`).join('')||'<span class="muted">沒有節點受影響</span>'}</div>
+ <table><tbody>${hit.map(t=>`<tr><td><b>${t.fid}</b></td><td>${esc(t.t)}</td><td>${DS[DISP[t.fid]][1]}</td></tr>`).join('')}</tbody></table>
+ <h3>流程</h3><ol class="steps"><li class="done">建立 CR（P2.T3 回報 BLOCKED，blocked_by: spec）</li><li class="done">凍結：受影響節點標為 HOLD，其他照常進行</li><li>DESIGN 以 questions.md 與 Owner 討論，產出 spec v${chg.type==='clarify'?'1.0.1':'1.1'}</li><li>MANAGE 產出 CR-001.impact.md（即上表）</li><li>Owner 逐項確認處置並核准</li><li>各階段套用處置，解除 HOLD</li></ol>`;
+}
+const PATS=[
+ {k:'seq',n:'串行',d:'步驟有明確依賴',mk:()=>[['A','實作 A',[]],['B','實作 B',['A']],['C','實作 C',['B']]]},
+ {k:'fan',n:'平行展開與匯合',d:'互不干擾的部分，最後整合',mk:()=>[['A','模組 A',[]],['B','模組 B',[]],['C','模組 C',[]],['I','整合',['A','B','C'],'integ']]},
+ {k:'rev',n:'任務加覆核',d:'重要或高風險產出',mk:()=>[['A','關鍵任務',[],'task',1]]},
+ {k:'spk',n:'探勘先行',d:'需求或技術不確定',mk:()=>[['S','技術探勘',[],'spike'],['A','依結論實作',['S']]]},
+ {k:'gate',n:'Owner 關卡',d:'不可逆動作之前',mk:()=>[['G','發布核准',['*'],'gate']]},
+ {k:'int',n:'整合驗收',d:'階段收尾',mk:()=>[['I','整合驗收',['*'],'integ']]}
+];
+function patSvg(k){
+ const b=(x,y,c,sh)=>sh==='g'?`<polygon points="${x+4},${y} ${x+20},${y} ${x+24},${y+8} ${x+20},${y+16} ${x+4},${y+16} ${x},${y+8}" fill="${c}"/>`:`<rect x="${x}" y="${y}" width="24" height="16" rx="${sh==='s'?8:3}" fill="${c}"/>`;
+ const l=(x1,y1,x2,y2)=>`<path d="M${x1},${y1}L${x2},${y2}" stroke="#7f8cc0"/>`;
+ const m={seq:b(4,14,'var(--sky)')+l(28,22,44,22)+b(44,14,'var(--sky)')+l(68,22,84,22)+b(84,14,'var(--sky)'),
+ fan:b(4,0,'var(--sky)')+b(4,14,'var(--sky)')+b(4,28,'var(--sky)')+l(28,8,60,22)+l(28,22,60,22)+l(28,36,60,22)+b(60,14,'var(--teal)'),
+ rev:b(4,14,'var(--sky)')+l(28,22,48,22)+`<circle cx="58" cy="22" r="9" fill="none" stroke="var(--teal)" stroke-width="2"/>`,
+ spk:b(4,14,'var(--yel)','s')+l(28,22,48,22)+b(48,14,'var(--sky)'),
+ gate:b(4,14,'#6a77a8')+l(28,22,44,22)+b(44,14,'var(--yel)','g')+l(68,22,84,22)+b(84,14,'#6a77a8'),
+ int:b(4,0,'#6a77a8')+b(4,28,'#6a77a8')+l(28,8,48,22)+l(28,36,48,22)+b(48,14,'var(--teal)')};
+ return `<svg viewBox="0 0 112 44" aria-hidden="true">${m[k]}</svg>`;
+}
+function addPat(k){
+ const p=PH.find(x=>x.id===document.getElementById('tgt').value),pt=PATS.find(x=>x.k===k);p.open=true;
+ let n=Math.max(0,...p.tasks.map(t=>+t.id.slice(1)));const map={},prev=p.tasks.map(t=>t.id);
+ pt.mk().forEach(([a,t,dep,kind,rv])=>{n++;const id='T'+n;map[a]=id;
+  p.tasks.push({id,t,covers:[],dep:dep[0]==='*'?prev.filter(x=>!p.tasks.some(y=>y.dep.includes(x))):dep.map(d=>map[d]),st:'PLANNED',kind:kind||'task',rv:rv?'—':undefined})});
+ render();
+}
+function pCompose(){
+ return `<h2>組裝模式</h2><p class="muted">選一個階段，把模式加進去，看流程會長成什麼樣子（README 11.2）。</p>
+ <label for="tgt" class="muted">加入到</label><select id="tgt">${PH.map(p=>`<option value="${p.id}" ${p.id==='P3'?'selected':''}>${p.id} ${esc(p.t)}</option>`).join('')}</select>
+ <div class="pats" style="margin-top:10px">${PATS.map(p=>`<div class="pat"><b>${p.n}</b>${patSvg(p.k)}<p>${p.d}</p><button data-pat="${p.k}">加入</button></div>`).join('')}</div>
+ <p style="margin-top:12px"><button class="ghost" id="rst">重設範例</button></p>
+ <h3>節點分類</h3><table><tbody><tr><td>控制</td><td>INIT、DESIGN、MANAGE、Phase</td></tr><tr><td>工作</td><td>Task（方角）</td></tr><tr><td>探勘</td><td>Spike（圓角）</td></tr><tr><td>整合</td><td>Integration（雙框）</td></tr><tr><td>關卡</td><td>Gate（六角形）</td></tr><tr><td>檢查</td><td>Review（R 標籤）</td></tr></tbody></table>`;
+}
+function legendHtml(){
+ const it=mode==='change'?Object.entries(DS).map(([k,v])=>[v[0],v[1]]):mode==='trace'?[['var(--yel)','涵蓋所選條目'],['#1a2550','其他']]:['OK','RUNNING','READY','BLOCKED','FAIL','PLANNED'].map(k=>[ST[k][0],ST[k][1]]);
+ return it.map(([c,n])=>`<span class="lg"><span class="sw" style="background:${c};border:1px solid #6a77a8"></span>${n}</span>`).join('');
+}
+function render(){
+ mode=['view','trace','change','compose'].includes(location.hash.slice(1))?location.hash.slice(1):'view';
+ document.querySelectorAll('#nav a').forEach(a=>{if(a.hash==='#'+mode)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+ draw();legend.innerHTML=legendHtml();
+ panel.innerHTML=mode==='trace'?pTrace():mode==='change'?pChange():mode==='compose'?pCompose():pView();
+ const cty=document.getElementById('cty');if(cty)cty.value=chg.type;
+}
+document.addEventListener('click',e=>{
+ const n=e.target.closest('#g .node');
+ if(n){if(n.dataset.ph){const p=PH.find(x=>x.id===n.dataset.ph);p.open=!p.open}else if(n.dataset.id&&n.dataset.id.includes('.'))sel=n.dataset.id;render();return}
+ const r=e.target.closest('tr[data-req]');if(r){hiReq=hiReq===r.dataset.req?null:r.dataset.req;render();return}
+ const b=e.target.closest('[data-pat]');if(b){addPat(b.dataset.pat);return}
+ if(e.target.id==='rst'){PH=base();render();return}
+ if(e.target.id==='cp'){const t=document.getElementById('cmd').textContent;navigator.clipboard.writeText(t).then(()=>e.target.textContent='已複製',()=>e.target.textContent='無法複製，請手動選取')}
+});
+document.addEventListener('change',e=>{
+ if(e.target.dataset.cr){e.target.checked?chg.reqs.add(e.target.dataset.cr):chg.reqs.delete(e.target.dataset.cr);render()}
+ if(e.target.id==='cty'){chg.type=e.target.value;render()}
+});
+addEventListener('hashchange',render);
+const ro=new ResizeObserver(()=>draw());ro.observe(g.parentElement);
+render();
+}
+</script>
+</body>
+</html>

@@ -855,12 +855,12 @@ pgraph view [專案目錄] --export a.html  # 輸出內含資料的單一 HTML �
 
 ```bash
 # 全域安裝，之後在任何目錄都可以使用 pgraph
-npm install -g github:<owner>/ProjectGraph
+npm install -g github:lxnick/ProjectGraph
 cd <目標專案目錄>
 pgraph install
 
 # 或不全域安裝，直接執行一次
-npx github:<owner>/ProjectGraph install
+npx github:lxnick/ProjectGraph install
 ```
 
 - `pgraph` 沒有任何相依套件，也不需要 build 步驟，從 GitHub 安裝時不必編譯。
