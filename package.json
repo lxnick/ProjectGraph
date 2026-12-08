@@ -1,6 +1,6 @@
 {
   "name": "projectgraph",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "AI agent 專案流程框架：把專案拆成多個 headless AI 對話，透過檔案交接形成可視化、可介入的流程圖",
   "repository": {
     "type": "git",

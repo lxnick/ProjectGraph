@@ -2,7 +2,7 @@
 
 這是一個 AI agent 的專案流程框架：把一個專案拆成多個 headless AI 對話，透過檔案交接，形成一張可視化、可介入的流程圖。
 
-> 狀態：概念規格 v0.8；`pgraph` CLI v0.4（install、doctor、uninstall、view、approve 與 lite 協定 0.3）試跑中
+> 狀態：概念規格 v0.8；`pgraph` CLI v0.5（install、doctor、uninstall、view、approve、next 與 lite 協定 0.3）試跑中
 
 ---
 
@@ -218,6 +218,28 @@ Owner 每次按 ENTER，就是一次確認流程推進的檢查點。格式和�
 # config.yaml
 mode: manual        # manual：印出指令由 Owner 執行 | auto：由 runner 自動執行
 ```
+
+#### pgraph next（v0.5）：不用再複製 NEXT
+
+```bash
+pgraph next              # 判斷下一步並執行；可以平行的節點同時執行，輸出加上 [節點 ID] 前綴
+pgraph next --dry-run    # 只列出會執行的指令
+pgraph next --loop       # 持續執行，直到需要 Owner 回答、核准或決定（--max 限制輪數，預設 10）
+pgraph run P1.T2         # 直接執行指定的節點
+```
+
+判斷順序：
+
+1. 有問題等待回答、失敗等待決定時，列出來（不會替 Owner 回答）。
+2. 還沒執行過、可以執行的節點（INIT、DESIGN、任務、覆核）。
+3. Owner 已經回答完問題的 `BLOCKED` 節點：重新執行它。
+4. 有 Owner 決定、還沒套用的失敗節點：喚醒上層。
+5. 都沒有時，依最近完成的節點的 NEXT 中提到的節點 ID（例如任務完成後喚醒階段）。
+
+- **只執行自己組合的指令**：`pgraph next` 從 NEXT 中只取節點 ID，再依 `config.yaml` 組合啟動指令；不執行節點寫在 `next.md` 裡的任意文字。
+- **不重複執行**：`events.log` 中最後一筆是 `RUNNING` 的節點視為執行中，不再啟動；確定它已經中斷時加上 `--force`。
+- 結束代碼：`0` 完成或沒有待辦、`1` 引擎異常結束、`2` 等待 Owner、`3` 只剩執行中的節點。
+- `--loop` 相當於自動模式的雛形：Owner 的檢查點從「每個節點」變成「每個需要 Owner 的地方」。
 
 ### 6.3 上層節點的喚醒循環
 

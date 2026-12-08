@@ -8,6 +8,8 @@ const COMMANDS = {
   uninstall: () => require('./uninstall').uninstall,
   view: () => require('./view').view,
   approve: () => require('./approve').approveCli,
+  next: () => require('./next').next,
+  run: () => require('./next').runOne,
 };
 
 const HELP = `Project Graph ${frameworkVersion()}
@@ -20,6 +22,8 @@ const HELP = `Project Graph ${frameworkVersion()}
   uninstall [目錄]   還原安裝時做的變更
   view [目錄]        以瀏覽器檢視流程圖、規格追溯與事件紀錄（--export 輸出 HTML 快照）
   approve <節點> [Q]  以 Owner 身分核准（--reject 不核准），記錄核准者
+  next [目錄]        判斷下一步並直接執行節點（--loop 持續執行到需要 Owner 為止）
+  run <節點>         直接執行指定的節點
   version            顯示版本
 
 各指令加上 --help 可以看到詳細選項。`;

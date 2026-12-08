@@ -254,6 +254,12 @@ function nodePath(id) {
 
 /** 依協定第 7 節組合啟動指令。 */
 function launchCommand(n, cfg, state) {
+  const { cwd, run } = launchParts(n, cfg, state);
+  return fill(cfg.next || NEXT, { cwd, run });
+}
+
+/** 啟動一個節點所需的工作目錄、引擎與指令（pgraph next 直接執行它，不經過 NEXT 的文字）。 */
+function launchParts(n, cfg, state) {
   const type = n.type;
   const engine = n.engine || (cfg.defaults && cfg.defaults[type]) || 'claude';
   const wt = cfg.worktree_dir || toPosix(path.join(state, 'worktrees'));
@@ -266,7 +272,7 @@ function launchCommand(n, cfg, state) {
   if (engine === 'claude' && cfg.commands && typeof cfg.commands === 'object') {
     for (const c of Object.values(cfg.commands)) if (c) run += ` "Bash(${c}:*)"`;
   }
-  return fill(cfg.next || NEXT, { cwd, run });
+  return { cwd, run, engine };
 }
 
 /** 某個節點的啟動指令（pgraph approve 用）。 */
@@ -277,4 +283,4 @@ function launch(repoDir, id) {
   return launchCommand(n, readConfig(path.join(repoDir, '.projectgraph', 'config.yaml')), path.join(repoDir, '.projectgraph'));
 }
 
-module.exports = { scan, launch, parseTable, parseEvents, toMs };
+module.exports = { scan, launch, launchParts, parseTable, parseEvents, toMs, readConfigOf: (dir) => readConfig(path.join(dir, ".projectgraph", "config.yaml")) };
